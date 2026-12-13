@@ -54,6 +54,11 @@
     historySection: document.getElementById('historySection'),
     historyList: document.getElementById('historyList'),
     clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+    offlineChip: document.getElementById('offlineChip'),
+    downloadBtn: document.getElementById('downloadModelBtn'),
+    deleteBtn: document.getElementById('deleteModelBtn'),
+    modelProgress: document.getElementById('modelProgress'),
+    modelProgressBar: document.getElementById('modelProgressBar'),
     toast: document.getElementById('toast')
   };
 
@@ -276,33 +281,54 @@
       return;
     }
 
-    if (!navigator.onLine) {
-      setStatus('Sin conexión a internet', 'error');
-      toast('Sin conexión a internet');
-      return;
-    }
-
     var myId = ++reqId;
     setBusy(true);
-    setStatus('Traduciendo…', 'busy');
 
-    translateViaProviders(text, from, to).then(function (out) {
+    function finish(out, engine) {
       if (myId !== reqId) return;
       renderTarget(out, from, to);
       state.cache[key] = out;
       trimCache();
       addHistory(from, to, text, out);
       saveState();
-      setStatus('Listo');
+      setStatus(engine === 'local' ? 'Listo · modelo local' : 'Listo');
 
       if (normalize(out) === normalize(text) && text.length > 3) {
         toast('El texto ya parece estar en ' + LANGS[to].name + '. Usa ⇄ para cambiar la dirección.');
       }
+    }
+
+    function viaLocal() {
+      setStatus(navigator.onLine ? 'Servicio online caído · usando modelo local' : 'Sin conexión · modelo local', 'busy');
+      return localTranslate(text, from, to, onModelProgress).then(function (out) {
+        finish(out, 'local');
+      });
+    }
+
+    if (!navigator.onLine) {
+      viaLocal().catch(function (err) {
+        if (myId !== reqId) return;
+        console.warn('[traductor] modelo local no disponible:', err && err.message);
+        setStatus('Sin conexión', 'error');
+        toast('Sin conexión y el modelo local no está descargado. Conéctate y descárgalo en «Traducción sin conexión».');
+      }).finally(function () {
+        if (myId === reqId) setBusy(false);
+      });
+      return;
+    }
+
+    setStatus('Traduciendo…', 'busy');
+
+    translateViaProviders(text, from, to).then(function (out) {
+      finish(out, 'online');
     }).catch(function (err) {
       if (myId !== reqId) return;
-      console.error('[traductor] error de traducción:', err);
-      setStatus('No se pudo traducir', 'error');
-      toast('No se pudo traducir. Revisa tu conexión e inténtalo de nuevo.');
+      console.warn('[traductor] proveedores online sin respuesta, probando modelo local:', err && err.message);
+      return viaLocal().catch(function () {
+        if (myId !== reqId) return;
+        setStatus('No se pudo traducir', 'error');
+        toast('No se pudo traducir. Revisa tu conexión e inténtalo de nuevo.');
+      });
     }).finally(function () {
       if (myId === reqId) setBusy(false);
     });
@@ -400,6 +426,12 @@
       return (voice.lang || '').toLowerCase().replace('_', '-').indexOf(prefix) === 0;
     });
     if (!pool.length) return null;
+
+    /* Sin conexión, las voces "Google" no responden: se usa la voz instalada en el sistema. */
+    if (!navigator.onLine) {
+      var installed = pool.filter(function (voice) { return voice.localService; });
+      if (installed.length) return installed[0];
+    }
 
     var prefs = VOICE_PREFS[langKey] || [];
     for (var i = 0; i < prefs.length; i++) {
@@ -827,6 +859,7 @@
     resetTarget();
     renderDirection();
     updateCount();
+    refreshOfflineUI();
     saveState();
 
     if (state.auto && hadTarget && els.source.value.trim()) {
@@ -850,6 +883,163 @@
       lastTranslated = els.source.value.trim();
       translate({ silent: true });
     }, 850);
+  }
+
+  /* ---------- Motor local (traducción sin conexión) ---------- */
+
+  var TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js';
+  var MODEL_CACHE_NAME = 'transformers-cache';
+  var transformersLib = null;
+  var localEngines = { 'es>en': null, 'en>es': null };
+  var modelState = { 'es>en': false, 'en>es': false, busy: false };
+  var lastProgressPaint = 0;
+
+  function currentDir() {
+    return state.from + '>' + state.to;
+  }
+
+  function dirLabel() {
+    return LANGS[state.from].badge + ' → ' + LANGS[state.to].badge;
+  }
+
+  function loadTransformers() {
+    if (transformersLib) return Promise.resolve(transformersLib);
+    return import(TRANSFORMERS_URL).then(function (mod) {
+      mod.env.allowLocalModels = false;
+      mod.env.useBrowserCache = true;
+      transformersLib = mod;
+      return mod;
+    });
+  }
+
+  function modelIdFor(from, to) {
+    return (from === 'es' && to === 'en') ? 'Xenova/opus-mt-es-en' : 'Xenova/opus-mt-en-es';
+  }
+
+  function onModelProgress(info) {
+    if (!info || info.status !== 'progress' || !info.total) return;
+    var pct = Math.min(99, Math.round((info.loaded / info.total) * 100));
+    if (Date.now() - lastProgressPaint < 200) return;
+    lastProgressPaint = Date.now();
+
+    els.modelProgress.hidden = false;
+    els.modelProgressBar.style.width = pct + '%';
+    els.offlineChip.textContent = 'Descargando ' + pct + '%';
+    els.offlineChip.className = 'chip is-busy';
+    setStatus('Descargando modelo ' + pct + '%', 'busy');
+  }
+
+  function localTranslate(text, from, to, onProgress) {
+    var dir = from + '>' + to;
+
+    return loadTransformers().then(function (mod) {
+      if (localEngines[dir]) return localEngines[dir];
+      var options = { quantized: true };
+      if (onProgress) options.progress_callback = onProgress;
+      return mod.pipeline('translation', modelIdFor(from, to), options).then(function (pipe) {
+        localEngines[dir] = pipe;
+        return pipe;
+      });
+    }).then(function (pipe) {
+      return pipe(text, { max_length: 512 });
+    }).then(function (output) {
+      var first = Array.isArray(output) ? output[0] : output;
+      var translated = (first && (first.translation_text || first.generated_text)) || '';
+      if (!String(translated).trim()) throw new Error('local-empty');
+      return String(translated).trim();
+    });
+  }
+
+  function refreshOfflineUI() {
+    if (!els.downloadBtn) return;
+
+    var dir = currentDir();
+    var done = modelState[dir];
+    var anyDone = modelState['es>en'] || modelState['en>es'];
+
+    els.downloadBtn.textContent = done
+      ? 'Modelo ' + dirLabel() + ' descargado'
+      : 'Descargar modelo ' + dirLabel() + ' (≈115 MB)';
+    els.downloadBtn.disabled = modelState.busy || done;
+    els.deleteBtn.disabled = modelState.busy || !anyDone;
+
+    if (modelState.busy) return;
+
+    if (done) {
+      els.offlineChip.textContent = 'Listo sin conexión';
+      els.offlineChip.className = 'chip is-ok';
+    } else {
+      els.offlineChip.textContent = navigator.onLine ? 'Sin descargar' : 'Sin conexión';
+      els.offlineChip.className = 'chip';
+    }
+    els.modelProgress.hidden = true;
+    els.modelProgressBar.style.width = '0%';
+  }
+
+  function detectModels() {
+    if (!('caches' in window)) {
+      refreshOfflineUI();
+      return Promise.resolve();
+    }
+    return caches.keys().then(function (names) {
+      return Promise.all(names.map(function (name) {
+        return caches.open(name).then(function (cache) {
+          return cache.keys();
+        }).then(function (requests) {
+          requests.forEach(function (request) {
+            if (request.url.indexOf('opus-mt-es-en') !== -1) modelState['es>en'] = true;
+            if (request.url.indexOf('opus-mt-en-es') !== -1) modelState['en>es'] = true;
+          });
+        });
+      }));
+    }).then(refreshOfflineUI).catch(refreshOfflineUI);
+  }
+
+  function downloadModel() {
+    if (modelState.busy) return;
+    if (!navigator.onLine) {
+      toast('Necesitas conexión para descargar el modelo');
+      return;
+    }
+
+    var dir = currentDir();
+    modelState.busy = true;
+    refreshOfflineUI();
+    els.modelProgress.hidden = false;
+    setStatus('Descargando modelo…', 'busy');
+
+    localTranslate('Hola, buenos días.', state.from, state.to, onModelProgress).then(function () {
+      modelState[dir] = true;
+      toast('Modelo listo: ya puedes traducir sin conexión');
+    }).catch(function (err) {
+      console.error('[traductor] descarga del modelo:', err);
+      toast('No se pudo descargar el modelo. Inténtalo de nuevo.');
+    }).finally(function () {
+      modelState.busy = false;
+      refreshOfflineUI();
+      setStatus(navigator.onLine ? 'Listo' : 'Sin conexión');
+    });
+  }
+
+  function deleteModels() {
+    var jobs = [];
+    if ('caches' in window) jobs.push(caches.delete(MODEL_CACHE_NAME));
+
+    Promise.all(jobs).then(function () {
+      localEngines['es>en'] = null;
+      localEngines['en>es'] = null;
+      modelState['es>en'] = false;
+      modelState['en>es'] = false;
+      refreshOfflineUI();
+      toast('Modelos borrados del navegador');
+    });
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    navigator.serviceWorker.register('sw.js').catch(function (err) {
+      console.warn('[traductor] service worker no registrado:', err && err.message);
+    });
   }
 
   /* ---------- Eventos ---------- */
@@ -953,8 +1143,17 @@
       toast('Historial borrado');
     });
 
-    window.addEventListener('online', function () { setStatus('Listo'); });
-    window.addEventListener('offline', function () { setStatus('Sin conexión', 'error'); });
+    els.downloadBtn.addEventListener('click', downloadModel);
+    els.deleteBtn.addEventListener('click', deleteModels);
+
+    window.addEventListener('online', function () {
+      setStatus('Listo');
+      refreshOfflineUI();
+    });
+    window.addEventListener('offline', function () {
+      setStatus('Sin conexión', 'error');
+      refreshOfflineUI();
+    });
   }
 
   /* ---------- Arranque ---------- */
@@ -973,6 +1172,9 @@
     renderHistory();
     resetTarget();
     updateCount();
+    refreshOfflineUI();
+    detectModels();
+    registerServiceWorker();
 
     if (!SpeechRec) {
       els.micBtn.title = 'Este navegador no admite dictado: usa Chrome, Edge o Safari';
