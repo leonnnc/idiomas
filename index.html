@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Traductor de voz y texto español ⇄ inglés, rápido y sin registro.">
+  <meta name="theme-color" content="#0e7c6b">
+  <title>Traductor · Español ⇄ English</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css?v=2">
+</head>
+<body>
+  <!-- Sprite de iconos -->
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3L12 5v14L7 14.5H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 6.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.3 3.8 5.2 3.8 8.5S14.5 18.2 12 20.5C9.5 18.2 8.2 15.3 8.2 12S9.5 5.8 12 3.5z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m20 6.5-10.5 11L4 12"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="appbar">
+      <div class="brand">
+        <span class="brand-mark"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg></span>
+        <div class="brand-text">
+          <h1>Traductor</h1>
+          <p>Texto y voz</p>
+        </div>
+      </div>
+
+      <div class="appbar-actions">
+        <label class="switch" for="autoToggle">
+          <input type="checkbox" id="autoToggle" checked>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span class="switch-label">Auto</span>
+        </label>
+        <button type="button" class="icon-btn" id="themeBtn" aria-label="Cambiar tema" title="Cambiar tema">
+          <svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="langbar" aria-label="Idiomas">
+        <span class="lang-pill" id="fromPill"><span class="badge">ES</span><span class="lang-name">Español</span></span>
+        <button type="button" class="swap-btn" id="swapBtn" aria-label="Intercambiar idiomas" title="Intercambiar idiomas">
+          <svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>
+        </button>
+        <span class="lang-pill" id="toPill"><span class="badge">EN</span><span class="lang-name">English</span></span>
+      </section>
+
+      <section class="workspace">
+        <article class="card card-source">
+          <label class="sr-only" for="sourceText">Texto a traducir</label>
+          <div class="listening" id="listening" hidden>
+            <span class="eq" id="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="listening-text" id="listeningText">Escuchando… habla ahora</span>
+          </div>
+          <textarea id="sourceText" maxlength="500" rows="5" spellcheck="true"
+                    placeholder="Escribe en español o toca Dictar…"></textarea>
+          <p class="card-note" id="cardNote" hidden></p>
+          <footer class="card-foot">
+            <span class="meta"><span id="charCount">0</span>/500</span>
+            <div class="tools">
+              <button type="button" class="tool" id="micBtn" aria-pressed="false">
+                <svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><span>Dictar</span>
+              </button>
+              <button type="button" class="tool" id="speakSourceBtn">
+                <svg class="ico" aria-hidden="true"><use href="#i-speaker"/></svg><span>Escuchar</span>
+              </button>
+              <button type="button" class="tool" id="clearBtn">
+                <svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg><span>Borrar</span>
+              </button>
+            </div>
+          </footer>
+        </article>
+
+        <div class="mid">
+          <button type="button" class="translate-btn" id="translateBtn">
+            <span>Traducir</span>
+            <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg>
+          </button>
+        </div>
+
+        <article class="card card-target">
+          <div class="output is-empty" id="targetText" role="status" aria-live="polite">
+            <p class="placeholder">La traducción aparecerá aquí…</p>
+          </div>
+          <footer class="card-foot">
+            <span class="meta" id="statusText">Listo</span>
+            <div class="tools">
+              <button type="button" class="tool" id="speakTargetBtn">
+                <svg class="ico" aria-hidden="true"><use href="#i-speaker"/></svg><span>Escuchar</span>
+              </button>
+              <button type="button" class="tool" id="copyBtn">
+                <svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><span>Copiar</span>
+              </button>
+            </div>
+          </footer>
+        </article>
+      </section>
+
+      <p class="hint">
+        Consejo: <kbd>Ctrl</kbd> + <kbd>Enter</kbd> traduce al instante. El dictado necesita micrófono y conexión segura (https o localhost).
+      </p>
+
+      <section class="history" id="historySection" hidden>
+        <div class="history-head">
+          <h2><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg> Historial</h2>
+          <button type="button" class="link-btn" id="clearHistoryBtn">Borrar todo</button>
+        </div>
+        <ul class="history-list" id="historyList"></ul>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Entorno local
+node_modules/
+.venv/
+*.log
+
+# Artefactos de trabajo / QA
+.qa/
+.buyer-execution-hooks/
